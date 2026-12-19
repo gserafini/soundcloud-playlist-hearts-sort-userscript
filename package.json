@@ -1,0 +1,14 @@
+{
+  "name": "soundcloud-playlist-hearts-sort",
+  "version": "1.0.2",
+  "private": true,
+  "description": "Always-visible likes and whole-playlist sorting on SoundCloud.",
+  "author": "Gabriel Serafini",
+  "license": "MIT",
+  "scripts": {
+    "test": "node --test test/playlist.test.cjs"
+  },
+  "devDependencies": {
+    "playwright": "1.64.1"
+  }
+}
