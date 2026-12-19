@@ -21,6 +21,8 @@ Sorting includes the entire playlist, even when SoundCloud loads its tracks in b
 
 Tested in Brave and Chromium. The script has no runtime dependencies, requests no special userscript privileges, and uses the GitHub raw URL for updates.
 
+The script is also available from [Greasy Fork](https://greasyfork.org/scripts/611922-soundcloud-playlist-hearts-sort) and [OpenUserJS](https://openuserjs.org/scripts/gserafini/SoundCloud_Playlist_Hearts_Sort). Both listings receive their script source from this repository.
+
 ## How it works
 
 The script uses track data SoundCloud already loads and keeps engagement counts in memory. It loads remaining rows through SoundCloud's own scrolling and lazy-loading behavior. It does not transmit account data or send its own API requests. Hearts reflect the site's native like state, and clicks use the existing SoundCloud controls.
@@ -30,6 +32,8 @@ Sorting changes the displayed list in your browser. The playlist's saved order a
 ## Development
 
 The single `soundcloud-playlist.user.js` file runs directly in Tampermonkey. No build step is required.
+
+Develop on `main`. A small GitHub workflow fast-forwards the `master` mirror when `main` changes, allowing the OpenUserJS webhook to publish updates. Leave the mirror branch to the workflow.
 
 The browser tests use a simulated SoundCloud playlist to verify like state, full lazy loading, exact descending sort with stable ties, and restoration of the original order. Run them with Node.js and npm.
 
