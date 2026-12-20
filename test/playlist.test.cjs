@@ -6,13 +6,14 @@ const { chromium } = require('playwright');
 
 const script = path.join(__dirname, '..', 'soundcloud-playlist.user.js');
 const tracks = [
-  { id: 1, permalink_url: 'https://soundcloud.com/fixture/one', playback_count: 1000, likes_count: 49 },
-  { id: 2, permalink_url: 'https://soundcloud.com/fixture/two', playback_count: 1001, likes_count: 5 },
+  { id: 1, permalink_url: 'https://soundcloud.com/fixture/one', playback_count: 1000, likes_count: 49, duration: 4500000 },
+  { id: 2, permalink_url: 'https://soundcloud.com/fixture/two', playback_count: 1001, likes_count: 5, duration: 179500 },
   { id: 3, permalink_url: 'https://soundcloud.com/fixture/three', playback_count: 999, likes_count: 100 },
-  { id: 4, permalink_url: 'https://soundcloud.com/fixture/four', playback_count: 1001, likes_count: 5 },
+  { id: 4, permalink_url: 'https://soundcloud.com/fixture/four', playback_count: 1001, likes_count: 5, duration: 179500 },
+  { id: 5, permalink_url: 'https://soundcloud.com/fixture/five', duration: 179999 },
 ];
 
-test('visible native-state hearts, lazy full sorting, exact counts, stable ties and playlist navigation', async () => {
+test('visible native-state hearts, lazy full sorting, exact counts and durations, stable ties and playlist navigation', async () => {
   assert.ok(fs.existsSync(script), 'userscript exists');
   const launchOptions = { headless: true, chromiumSandbox: true };
   if (process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE) {
@@ -38,7 +39,7 @@ test('visible native-state hearts, lazy full sorting, exact counts, stable ties 
       <div class="listenDetails__trackList"><div class="trackList"><ul class="trackList__list"></ul><div class="loading">Loading</div></div></div></main>
       <script>
       const tracks = ${JSON.stringify(tracks)};
-      window.__sc_hydration = [{hydratable:'playlist',data:{kind:'playlist',permalink_url:location.href,track_count:4,tracks:tracks.slice(0,2)}}];
+      window.__sc_hydration = [{hydratable:'playlist',data:{kind:'playlist',permalink_url:location.href,track_count:5,tracks:tracks.slice(0,2)}}];
       function add(row, liked) {
         const li = document.createElement('li');
         li.className = 'trackList__item';
@@ -56,7 +57,7 @@ test('visible native-state hearts, lazy full sorting, exact counts, stable ties 
         if (!loader || requested || loader.getBoundingClientRect().top > innerHeight) return;
         requested = true;
         const xhr = new XMLHttpRequest();
-        xhr.open('GET','https://api-v2.soundcloud.com/tracks?ids=3,4');
+        xhr.open('GET','https://api-v2.soundcloud.com/tracks?ids=3,4,5');
         xhr.onload = () => {
           JSON.parse(xhr.responseText).forEach(row => add(row, false));
           loader.remove();
@@ -89,20 +90,31 @@ test('visible native-state hearts, lazy full sorting, exact counts, stable ties 
     const order = () => page.locator('.trackList__item').evaluateAll(rows => rows
       .map(row => ({ title: row.querySelector('.trackItem__trackTitle').textContent, y: row.getBoundingClientRect().top }))
       .sort((a, b) => a.y - b.y).map(row => row.title));
+    const duration = page.getByRole('button', { name: /^Duration/ });
+    await duration.click({ timeout: 3000 });
+    await page.waitForFunction(() => document.querySelectorAll('.trackList__item').length === 5 &&
+      document.querySelector('.trackList__list').dataset.sgScSort === 'duration');
+    assert.deepEqual(await order(), ['1', '5', '2', '4', '3']);
+    assert.equal(await duration.getAttribute('aria-pressed'), 'true');
+    assert.deepEqual(await page.locator('.sg-sc-count').allTextContents(), ['1:15:00', '2:59', '— duration', '2:59', '2:59']);
+    assert.match(await page.locator('.sg-sc-sort [role=status]').textContent(), /5 tracks · 1 duration unavailable/);
+    await duration.click();
+    await page.waitForFunction(() => document.querySelector('.sg-sc-sort button[aria-pressed=true]').textContent === 'Duration ↑');
+    assert.deepEqual(await order(), ['2', '4', '5', '1', '3']);
     await plays.click();
-    await page.waitForFunction(() => document.querySelectorAll('.trackList__item').length === 4 &&
+    await page.waitForFunction(() => document.querySelectorAll('.trackList__item').length === 5 &&
       document.querySelector('.trackList__list').dataset.sgScSort === 'plays');
-    assert.deepEqual(await order(), ['2', '4', '1', '3']);
+    assert.deepEqual(await order(), ['2', '4', '1', '3', '5']);
     assert.equal(await plays.getAttribute('aria-pressed'), 'true');
     assert.equal(await original.getAttribute('aria-pressed'), 'false');
-    await page.waitForFunction(() => document.querySelectorAll('.sg-sc-heart').length === 4);
-    assert.equal(await hearts.count(), 4);
+    await page.waitForFunction(() => document.querySelectorAll('.sg-sc-heart').length === 5);
+    assert.equal(await hearts.count(), 5);
     await likes.click();
     await page.waitForFunction(() => document.querySelector('.trackList__list').dataset.sgScSort === 'likes');
-    assert.deepEqual(await order(), ['3', '1', '2', '4']);
+    assert.deepEqual(await order(), ['3', '1', '2', '4', '5']);
     await original.click();
     await page.waitForFunction(() => !document.querySelector('.trackList__list').dataset.sgScSort);
-    assert.deepEqual(await order(), ['1', '2', '3', '4']);
+    assert.deepEqual(await order(), ['1', '2', '3', '4', '5']);
     await page.evaluate(() => window.replacePlaylist());
     await page.waitForFunction(() => document.querySelectorAll('.sg-sc-heart').length === 2 && document.querySelector('.sg-sc-sort button[aria-pressed=true]')?.textContent === 'Original order');
     assert.deepEqual(await order(), ['3', '1']);

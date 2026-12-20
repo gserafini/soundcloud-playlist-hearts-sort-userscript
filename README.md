@@ -4,13 +4,14 @@ A small Tampermonkey userscript by [Gabriel Serafini](https://github.com/gserafi
 
 SoundCloud's track-level like button normally appears on hover. This script puts a heart at the front of every track title so you can see your favorites at a glance. A red heart means you've liked the track. Click any heart to use SoundCloud's own like/unlike action.
 
-It also adds three sort buttons above the playlist.
+It also adds four sort buttons above the playlist.
 
 - **Original order** — the playlist creator's sequence, and the default every time you open a playlist.
 - **Most played** — highest play count first.
 - **Most liked** — highest like count first.
+- **Duration** — longest tracks first (↓). Click again for shortest tracks first (↑).
 
-Sorting includes the entire playlist, even when SoundCloud loads its tracks in batches. Long playlists may take a few seconds to load. Exact counts are shown next to tracks in the sorted views. Tracks with unavailable counts go at the bottom.
+Sorting includes the entire playlist, even when SoundCloud loads its tracks in batches. Long playlists may take a few seconds to load. Exact counts or formatted track durations are shown next to tracks in the sorted views. Tracks with unavailable values go at the bottom in either direction.
 
 ## Installation
 
@@ -25,7 +26,7 @@ The script is also available from [Greasy Fork](https://greasyfork.org/scripts/6
 
 ## How it works
 
-The script uses track data SoundCloud already loads and keeps engagement counts in memory. It loads remaining rows through SoundCloud's own scrolling and lazy-loading behavior. It does not transmit account data or send its own API requests. Hearts reflect the site's native like state, and clicks use the existing SoundCloud controls.
+The script uses track data SoundCloud already loads and keeps engagement counts and durations in memory. It loads remaining rows through SoundCloud's own scrolling and lazy-loading behavior. It does not transmit account data or send its own API requests. Hearts reflect the site's native like state, and clicks use the existing SoundCloud controls.
 
 Sorting changes the displayed list in your browser. The playlist's saved order and SoundCloud's automatic playback queue follow the creator's sequence.
 
@@ -35,7 +36,7 @@ The single `soundcloud-playlist.user.js` file runs directly in Tampermonkey. No 
 
 Develop on `main`. A small GitHub workflow fast-forwards the `master` mirror when `main` changes, allowing the OpenUserJS webhook to publish updates. Leave the mirror branch to the workflow.
 
-The browser tests use a simulated SoundCloud playlist to verify like state, full lazy loading, exact descending sort with stable ties, and restoration of the original order. Run them with Node.js and npm.
+The browser tests use a simulated SoundCloud playlist to verify like state, full lazy loading, exact count and duration sorting with stable ties, missing values and both duration directions, and restoration of the original order. Run them with Node.js and npm.
 
 ```sh
 npm ci

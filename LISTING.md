@@ -1,8 +1,8 @@
 SoundCloud Playlist Hearts & Sort makes browsing large SoundCloud playlists of DJ sets and mixes easier.
 
 - Every track has an always-visible heart before its title. A solid red heart indicates that you've liked it. Clicking the heart performs the normal SoundCloud like/unlike action.
-- Three buttons sort the displayed playlist by Original order, Most played, or Most liked.
-- Sorting includes the entire playlist, using SoundCloud's normal lazy loading. Long playlists may take a few seconds. Exact public engagement counts are displayed, and tracks with unavailable counts appear last.
+- Four buttons sort the displayed playlist by Original order, Most played, Most liked, or Duration. Click Duration again to switch between longest and shortest first.
+- Sorting includes the entire playlist, using SoundCloud's normal lazy loading. Long playlists may take a few seconds. Exact public engagement counts or formatted durations are displayed, and tracks with unavailable values appear last.
 
 Original order is the default. Sorting is a local display change; the creator's saved playlist and SoundCloud's automatic playback queue keep their original order.
 

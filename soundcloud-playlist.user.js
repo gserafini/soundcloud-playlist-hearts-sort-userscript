@@ -1,14 +1,14 @@
 // ==UserScript==
 // @name         SoundCloud Playlist Hearts & Sort
 // @namespace    https://on10.com/dj-booth
-// @version      1.0.2
+// @version      1.1.0
 // @author       Gabriel Serafini
 // @license      MIT
 // @homepageURL  https://github.com/gserafini/soundcloud-playlist-hearts-sort-userscript
 // @supportURL   https://github.com/gserafini/soundcloud-playlist-hearts-sort-userscript/issues
 // @downloadURL  https://raw.githubusercontent.com/gserafini/soundcloud-playlist-hearts-sort-userscript/main/soundcloud-playlist.user.js
 // @updateURL    https://raw.githubusercontent.com/gserafini/soundcloud-playlist-hearts-sort-userscript/main/soundcloud-playlist.user.js
-// @description  Always-visible track likes and full-playlist sorting by plays or likes.
+// @description  Always-visible track likes and full-playlist sorting by plays, likes or duration.
 // @match        https://soundcloud.com/*
 // @run-at       document-start
 // @grant        none
@@ -22,7 +22,7 @@
   const listSelector = '.listenDetails__trackList .trackList__list';
   const rowSelector = '.trackList__item';
   const heartClass = 'sg-sc-heart';
-  const counts = new Map();
+  const trackStats = new Map();
   const playlistSizes = new Map();
   const format = new Intl.NumberFormat('en-US');
   let current;
@@ -38,7 +38,7 @@
     }
   }
 
-  // Keep only public engagement counts and paths from data SoundCloud already
+  // Keep only public engagement counts, durations and paths from data SoundCloud already
   // loaded. No API keys, account tokens or additional API requests are needed.
   function remember(data) {
     if (Array.isArray(data)) {
@@ -58,11 +58,13 @@
     if (!key) return;
     const plays = Number.isFinite(data.playback_count) ? data.playback_count : undefined;
     const likes = Number.isFinite(data.likes_count) ? data.likes_count : undefined;
-    if ('playback_count' in data || 'likes_count' in data) {
-      const previous = counts.get(key) || {};
-      counts.set(key, {
+    const duration = Number.isFinite(data.duration) && data.duration >= 0 ? data.duration : undefined;
+    if ('playback_count' in data || 'likes_count' in data || 'duration' in data) {
+      const previous = trackStats.get(key) || {};
+      trackStats.set(key, {
         plays: 'playback_count' in data ? plays : previous.plays,
         likes: 'likes_count' in data ? likes : previous.likes,
+        duration: 'duration' in data ? duration : previous.duration,
       });
     }
   }
@@ -180,9 +182,17 @@
     return [...list.children].filter(row => row.matches(rowSelector));
   }
 
-  function trackCount(row, mode) {
+  function trackValue(row, mode) {
     const key = permalink(row.querySelector('.trackItem__trackTitle')?.getAttribute('href'));
-    return counts.get(key)?.[mode];
+    return trackStats.get(key)?.[mode];
+  }
+
+  function formatDuration(milliseconds) {
+    const seconds = Math.floor(milliseconds / 1000);
+    const hours = Math.floor(seconds / 3600);
+    const minutes = Math.floor(seconds / 60) % 60;
+    const remainder = String(seconds % 60).padStart(2, '0');
+    return hours ? `${hours}:${String(minutes).padStart(2, '0')}:${remainder}` : `${minutes}:${remainder}`;
   }
 
   function clearOrder(state) {
@@ -195,12 +205,17 @@
 
   function applyOrder(state, mode) {
     const ordered = rows(state.list).map((row, index) => ({
-      row, index, count: trackCount(row, mode),
+      row, index, value: trackValue(row, mode),
     }));
-    ordered.sort((a, b) => (b.count ?? -1) - (a.count ?? -1) || a.index - b.index);
+    const ascending = mode === 'duration' && state.durationAscending;
+    const missingValue = ascending ? Infinity : -Infinity;
+    ordered.sort((a, b) => {
+      const difference = (a.value ?? missingValue) - (b.value ?? missingValue);
+      return (ascending ? difference : -difference) || a.index - b.index;
+    });
     // Keep SoundCloud's actual row elements and native playback model intact.
     // Visual ordering leaves all of their controls and event handlers in place.
-    ordered.forEach(({ row, count }, rank) => {
+    ordered.forEach(({ row, value }, rank) => {
       if (row.style.order !== String(rank)) row.style.order = String(rank);
       const additional = row.querySelector('.trackItem__additional');
       if (!additional) return;
@@ -210,27 +225,34 @@
         stat.className = 'sg-sc-count';
         additional.prepend(stat);
       }
-      const noun = mode === 'plays' ? 'plays' : 'likes';
-      const text = count === undefined ? '— ' + noun : format.format(count) + ' ' + noun;
+      const text = mode === 'duration'
+        ? (value === undefined ? '— duration' : formatDuration(value))
+        : (value === undefined ? '—' : format.format(value)) + ' ' + mode;
       if (stat.textContent !== text) stat.textContent = text;
     });
     state.list.dataset.sgScSort = mode;
-    const missing = ordered.filter(item => item.count === undefined).length;
+    const missing = ordered.filter(item => item.value === undefined).length;
+    const noun = mode === 'duration' ? (missing === 1 ? 'duration' : 'durations') : 'counts';
     const status = format.format(ordered.length) + ' tracks' +
-      (missing ? ' · ' + missing + ' counts unavailable' : '');
+      (missing ? ' · ' + missing + ' ' + noun + ' unavailable' : '');
     if (state.status.textContent !== status) state.status.textContent = status;
   }
 
   const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 
   function setMode(state, mode) {
+    state.mode = mode;
     for (const [value, button] of state.buttons) {
       button.setAttribute('aria-pressed', String(value === mode));
     }
+    const duration = state.buttons.get('duration');
+    duration.textContent = mode === 'duration' ? (state.durationAscending ? 'Duration ↑' : 'Duration ↓') : 'Duration';
+    duration.title = mode === 'duration' && !state.durationAscending ? 'Sort shortest first' : 'Sort longest first';
   }
 
-  async function sortPlaylist(state, mode) {
+  async function sortPlaylist(state, mode, ascending = false) {
     const run = ++state.run;
+    state.durationAscending = ascending;
     setMode(state, mode);
     clearOrder(state);
     state.status.textContent = '';
@@ -312,12 +334,15 @@
     const state = { list, path, controls, buttons, status, run: 0, progress: null };
     controls.append(label);
     for (const [value, name] of [
-      ['original', 'Original order'], ['plays', 'Most played'], ['likes', 'Most liked'],
+      ['original', 'Original order'], ['plays', 'Most played'], ['likes', 'Most liked'], ['duration', 'Duration'],
     ]) {
       const button = document.createElement('button');
       button.type = 'button';
       button.textContent = name;
-      button.addEventListener('click', () => sortPlaylist(state, value));
+      button.addEventListener('click', () => {
+        const ascending = value === 'duration' && state.mode === 'duration' && !state.durationAscending;
+        sortPlaylist(state, value, ascending);
+      });
       buttons.set(value, button);
       controls.append(button);
     }
