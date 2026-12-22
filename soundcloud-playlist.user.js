@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         SoundCloud Playlist Hearts & Sort
 // @namespace    https://on10.com/dj-booth
-// @version      1.1.0
+// @version      1.1.1
 // @author       Gabriel Serafini
 // @license      MIT
 // @homepageURL  https://github.com/gserafini/soundcloud-playlist-hearts-sort-userscript
@@ -58,7 +58,9 @@
     if (!key) return;
     const plays = Number.isFinite(data.playback_count) ? data.playback_count : undefined;
     const likes = Number.isFinite(data.likes_count) ? data.likes_count : undefined;
-    const duration = Number.isFinite(data.duration) && data.duration >= 0 ? data.duration : undefined;
+    // Preview-only tracks report the 30-second clip as `duration`; `full_duration` is the real length.
+    const length = data.full_duration > 0 ? data.full_duration : data.duration;
+    const duration = Number.isFinite(length) && length >= 0 ? length : undefined;
     if ('playback_count' in data || 'likes_count' in data || 'duration' in data) {
       const previous = trackStats.get(key) || {};
       trackStats.set(key, {
@@ -86,7 +88,8 @@
         if (url.hostname !== 'api-v2.soundcloud.com' ||
             !/^\/(?:tracks(?:\/\d+)?|playlists\/\d+|resolve)\/?$/.test(url.pathname)) return;
         if (this.status === 403 || this.status === 429) {
-          deniedAt = Date.now();
+          // Only the batch and playlist requests fill the list. One blocked track must not stop a sort.
+          if (/^\/(?:tracks|playlists\/\d+)\/?$/.test(url.pathname)) deniedAt = Date.now();
           return;
         }
         if (this.status < 200 || this.status >= 300) return;
@@ -258,13 +261,19 @@
     state.status.textContent = '';
     state.progress?.remove();
     state.progress = null;
-    if (mode === 'original') return;
+    // Loading scrolls the page. Whatever interrupts it goes back to where the first sort began.
+    const interrupted = state.returnTo;
+    state.returnTo = null;
+    if (mode === 'original') {
+      if (interrupted) window.scrollTo(interrupted);
+      return;
+    }
 
     const wrapper = state.list.closest('.trackList');
     const stillCurrent = () => current === state && state.run === run && state.list.isConnected;
-    const scroll = { x: window.scrollX, y: window.scrollY };
+    const scroll = interrupted || { left: window.scrollX, top: window.scrollY, behavior: 'instant' };
     const startedAt = Date.now();
-    let scrolled = false;
+    let scrolled = Boolean(interrupted);
     let progress;
     try {
       let loader = wrapper?.querySelector(':scope > .loading');
@@ -276,10 +285,7 @@
         const cancel = document.createElement('button');
         cancel.type = 'button';
         cancel.textContent = 'Cancel';
-        cancel.addEventListener('click', () => {
-          sortPlaylist(state, 'original');
-          window.scrollTo({ left: scroll.x, top: scroll.y, behavior: 'instant' });
-        });
+        cancel.addEventListener('click', () => sortPlaylist(state, 'original'));
         progress.append(message, cancel);
         document.body.append(progress);
         state.progress = progress;
@@ -289,6 +295,7 @@
           message.textContent = 'Loading playlist… ' + format.format(before) +
             (total ? ' / ' + format.format(total) : ' tracks');
           scrolled = true;
+          state.returnTo = scroll;
           loader.scrollIntoView({ behavior: 'instant', block: 'end' });
           const deadline = Date.now() + 15000;
           while (stillCurrent() && rows(state.list).length === before &&
@@ -316,7 +323,8 @@
       progress?.remove();
       if (stillCurrent()) {
         state.progress = null;
-        if (scrolled) window.scrollTo({ left: scroll.x, top: scroll.y, behavior: 'instant' });
+        state.returnTo = null;
+        if (scrolled) window.scrollTo(scroll);
       }
     }
   }
@@ -331,7 +339,7 @@
     const status = document.createElement('span');
     status.setAttribute('role', 'status');
     const buttons = new Map();
-    const state = { list, path, controls, buttons, status, run: 0, progress: null };
+    const state = { list, path, controls, buttons, status, run: 0, progress: null, returnTo: null };
     controls.append(label);
     for (const [value, name] of [
       ['original', 'Original order'], ['plays', 'Most played'], ['likes', 'Most liked'], ['duration', 'Duration'],

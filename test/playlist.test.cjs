@@ -5,21 +5,25 @@ const path = require('node:path');
 const { chromium } = require('playwright');
 
 const script = path.join(__dirname, '..', 'soundcloud-playlist.user.js');
+const launch = () => {
+  const options = { headless: true, chromiumSandbox: true };
+  if (process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE) options.executablePath = process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE;
+  return chromium.launch(options);
+};
+
+// The scenarios below run against a simulated SoundCloud playlist.
 const tracks = [
   { id: 1, permalink_url: 'https://soundcloud.com/fixture/one', playback_count: 1000, likes_count: 49, duration: 4500000 },
   { id: 2, permalink_url: 'https://soundcloud.com/fixture/two', playback_count: 1001, likes_count: 5, duration: 179500 },
   { id: 3, permalink_url: 'https://soundcloud.com/fixture/three', playback_count: 999, likes_count: 100 },
   { id: 4, permalink_url: 'https://soundcloud.com/fixture/four', playback_count: 1001, likes_count: 5, duration: 179500 },
-  { id: 5, permalink_url: 'https://soundcloud.com/fixture/five', duration: 179999 },
+  // A preview-only track: SoundCloud reports the 30-second clip as `duration`.
+  { id: 5, permalink_url: 'https://soundcloud.com/fixture/five', duration: 30000, full_duration: 179999 },
 ];
 
 test('visible native-state hearts, lazy full sorting, exact counts and durations, stable ties and playlist navigation', async () => {
   assert.ok(fs.existsSync(script), 'userscript exists');
-  const launchOptions = { headless: true, chromiumSandbox: true };
-  if (process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE) {
-    launchOptions.executablePath = process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE;
-  }
-  const browser = await chromium.launch(launchOptions);
+  const browser = await launch();
   try {
     const page = await browser.newPage({ viewport: { width: 900, height: 600 } });
     const errors = [];
@@ -119,6 +123,71 @@ test('visible native-state hearts, lazy full sorting, exact counts and durations
     await page.waitForFunction(() => document.querySelectorAll('.sg-sc-heart').length === 2 && document.querySelector('.sg-sc-sort button[aria-pressed=true]')?.textContent === 'Original order');
     assert.deepEqual(await order(), ['3', '1']);
     assert.deepEqual(errors, []);
+  } finally {
+    await browser.close();
+  }
+});
+
+test('interrupting a sort returns to the starting position, and an unrelated refusal does not stop it', async () => {
+  const browser = await launch();
+  try {
+    const page = await browser.newPage({ viewport: { width: 900, height: 600 } });
+    const headers = { 'access-control-allow-origin': '*' };
+    let release;
+    const held = new Promise(resolve => { release = resolve; });
+    await page.addInitScript({ path: script });
+    await page.route('https://api-v2.soundcloud.com/tracks?*', async route => {
+      await held;
+      await route.fulfill({ json: tracks.slice(2), headers });
+    });
+    await page.route('https://api-v2.soundcloud.com/tracks/999', route => route.fulfill({ status: 403, json: {}, headers }));
+    await page.route('https://soundcloud.com/fixture/sets/slow', route => route.fulfill({
+      contentType: 'text/html',
+      body: `<!DOCTYPE html><style>.trackList__item{height:60px;list-style:none}.loading{height:50px}</style>
+      <main style="padding-top:650px"><div class="listenDetails__trackList"><div class="trackList">
+      <ul class="trackList__list"></ul><div class="loading">Loading</div></div></div></main>
+      <script>
+      const add = track => {
+        const li = document.createElement('li');
+        li.className = 'trackList__item';
+        li.innerHTML = '<div class="trackItem__content"><a class="trackItem__trackTitle" href="' + track.permalink_url + '">' + track.id + '</a></div><div class="trackItem__additional"></div>';
+        document.querySelector('.trackList__list').append(li);
+      };
+      const first = ${JSON.stringify(tracks.slice(0, 2))};
+      window.__sc_hydration = [{hydratable:'playlist',data:{permalink_url:location.href,track_count:5,tracks:first}}];
+      first.forEach(add);
+      const xhr = new XMLHttpRequest();
+      xhr.open('GET', 'https://api-v2.soundcloud.com/tracks?ids=3,4,5');
+      xhr.onload = () => { JSON.parse(xhr.responseText).forEach(add); document.querySelector('.loading').remove(); };
+      xhr.send();
+      </script>`,
+    }));
+    await page.goto('https://soundcloud.com/fixture/sets/slow');
+    const button = name => page.locator('.sg-sc-sort button', { hasText: name });
+    const click = name => button(name).evaluate(el => el.click());
+    const progress = page.locator('.sg-sc-progress');
+    const scrollY = () => page.evaluate(() => window.scrollY);
+    await button('Original order').waitFor({ timeout: 3000 });
+    assert.equal(await scrollY(), 0);
+
+    await click('Most played');
+    await progress.waitFor({ timeout: 3000 });
+    assert.ok(await scrollY() > 0, 'loading scrolls down');
+    await click('Original order');
+    assert.equal(await scrollY(), 0, 'Original order restores the position');
+
+    await click('Most played');
+    await click('Most liked');
+    await page.evaluate(() => new Promise(resolve => {
+      const xhr = new XMLHttpRequest();
+      xhr.open('GET', 'https://api-v2.soundcloud.com/tracks/999');
+      xhr.onloadend = () => setTimeout(resolve, 250);
+      xhr.send();
+    }));
+    assert.equal(await progress.count(), 1, 'still loading after an unrelated refusal');
+    release();
+    await page.waitForFunction(() => document.querySelector('.trackList__list').dataset.sgScSort === 'likes', null, { timeout: 5000 });
+    assert.equal(await scrollY(), 0, 'switching sorts keeps the first starting position');
   } finally {
     await browser.close();
   }
